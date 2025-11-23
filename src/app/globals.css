@@ -1,26 +1,130 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* 主要品牌色 */
+  --primary: #3B6D6F;
+  --primary-dark: #0E2C2D;
+  --primary-light: #DEE6E2;
+
+  /* 背景色 */
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F3F4F6;
+  --bg-tertiary: #F9FAFB;
+
+  /* 文字色 */
+  --text-primary: #0E2C2D;
+  --text-secondary: #4B5563;
+  --text-tertiary: #6B7280;
+  --text-muted: #072425;
+
+  /* 邊框色 */
+  --border: #E5E7EB;
+  --border-accent: #FCD34D;
+
+  /* 互動元素 */
+  --interactive-hover: #F3F4F6;
+  --interactive-active: #E5E7EB;
+
+  /* 狀態色 */
+  --status-success: #10B981;
+  --status-error: #EF4444;
+  --status-warning: #F59E0B;
+  --status-info: #3B82F6;
+  --status-active: #EF4444;
+
+  /* 聊天泡泡 */
+  --chat-bubble-me: #3B6D6F;
+  --chat-bubble-other: #DEE6E2;
+  --chat-text-me: #FFFFFF;
+  --chat-text-other: #0E2C2D;
+
+  /* 遮罩 */
+  --overlay: rgba(0, 0, 0, 0.3);
+
+  /* 輸入框 */
+  --input-bg: #D1D5DB;
+  --input-placeholder: #9CA3AF;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-dark: var(--primary-dark);
+  --color-primary-light: var(--primary-light);
+
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-secondary: var(--bg-secondary);
+  --color-bg-tertiary: var(--bg-tertiary);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+
+  --color-border: var(--border);
+  --color-status-error: var(--status-error);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-leckerli: var(--font-leckerli);
+  --font-inria: var(--font-inria);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.dark {
+  /* 背景色 */
+  --bg-primary: #23272f;
+  --bg-secondary: #18191c;
+  --bg-tertiary: #1F2937;
+
+  /* 文字色 */
+  --text-primary: #FFFFFF;
+  --text-secondary: #9CA3AF;
+  --text-tertiary: #6B7280;
+  --text-muted: #9CA3AF;
+
+  /* 邊框色 */
+  --border: #374151;
+
+  /* 互動元素 */
+  --interactive-hover: #374151;
+  --interactive-active: #4B5563;
+
+  /* 狀態色 */
+  --status-success: #34D399;
+  --status-error: #F87171;
+  --status-warning: #FBBF24;
+  --status-info: #60A5FA;
+
+  /* 聊天泡泡 */
+  --chat-bubble-other: #374151;
+  --chat-text-other: #FFFFFF;
+
+  /* 遮罩 */
+  --overlay: rgba(0, 0, 0, 0.5);
+
+  /* 輸入框 */
+  --input-bg: #374151;
+  --input-placeholder: #6B7280;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg-primary);
+  color: var(--text-primary);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Dialog 動畫 */
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-scale-in {
+  animation: scale-in 0.2s ease-out;
 }

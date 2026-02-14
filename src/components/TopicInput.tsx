@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 
 interface TopicInputProps {
   maxLength?: number;
@@ -14,6 +14,15 @@ export default function TopicInput({
   onTopicChange
 }: TopicInputProps) {
   const [topic, setTopic] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // 自動調整高度
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [topic]);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newValue = e.target.value.slice(0, maxLength);
@@ -21,21 +30,29 @@ export default function TopicInput({
     onTopicChange?.(newValue);
   };
 
+  // Enter 不換行（送出由外層按鈕負責）
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+    }
+  };
+
   return (
-    <div className="w-full max-w-2xl mb-8">
+    <div className="w-full px-6 my-18 flex flex-col items-center gap-2">
       <textarea
-        className="w-full px-4 py-3 text-lg font-inria text-[var(--text-primary)] bg-transparent border-0 focus:outline-none resize-none placeholder:text-[var(--input-placeholder)]"
+        ref={textareaRef}
+        className="w-full text-center text-lg font-inria text-text-primary bg-transparent border-none focus:outline-none resize-none overflow-hidden placeholder:text-(--input-placeholder) leading-relaxed"
         placeholder={placeholder}
         value={topic}
         onChange={handleChange}
+        onKeyDown={handleKeyDown}
         maxLength={maxLength}
-        rows={3}
+        rows={1}
       />
-      <div className="flex justify-end">
-        <span className={`text-sm font-inria ${topic.length >= maxLength ? 'text-[var(--status-error)]' : 'text-[var(--text-tertiary)]'}`}>
-          {topic.length}/{maxLength}
-        </span>
-      </div>
+
+      <span className={`text-sm font-inria ${topic.length >= maxLength ? 'text-status-error' : 'text-text-tertiary'}`}>
+        {topic.length}/{maxLength}
+      </span>
     </div>
   );
 }

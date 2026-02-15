@@ -49,13 +49,6 @@ export default function ChatMessage({ message, isCurrentUser }: ChatMessageProps
   return (
     <div className={containerClass}>
 
-      {/* 發送者名稱 (如果不是當前用戶) */}
-      {!isCurrentUser && (
-        <span className="text-xs font-inria text-[var(--text-muted)] mb-1 px-2">
-          {message.senderUsername}
-        </span>
-      )}
-
       {/* 訊息氣泡 */}
       <div className={bubbleClass}>
         <p className="font-inria text-base whitespace-pre-wrap">

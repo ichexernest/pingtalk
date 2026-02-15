@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import TopicInput from "@/components/TopicInput";
 import { EXAMPLE_TOPICS } from "@/data/examples";
 import { useSocketStore, selectIsConnected } from '@/stores/socketStore';
-import { useLobbyStore } from '@/stores/lobbyStore';
+import { useLobbyStore, LobbyTopic } from '@/stores/lobbyStore';
 import { connectSocket, getSocket } from '@/lib/socket';
 
 export default function Home() {
@@ -46,7 +46,7 @@ export default function Home() {
 
     const handleLobbyUpdate = (data: { topics: Array<{ id: string; topic: string; status: string }> }) => {
       console.log('📥 收到 lobby-update，保存數據並跳轉到 Lobby', data);
-      setTopics(data.topics);  // 保存 topics 數據
+      setTopics(data.topics as LobbyTopic[]);  // 保存 topics 數據
       setIsLoading(false);
       // 跳轉到 lobby 頁面
       router.push('/lobby');

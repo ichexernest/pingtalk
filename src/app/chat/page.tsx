@@ -1,7 +1,9 @@
 'use client';
 
+export const dynamic = 'force-dynamic';
+
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import NavBar from "@/components/NavBar";
 import ChatMessage from "@/components/ChatMessage";
 import LeaveConfirmDialog from "@/components/LeaveConfirmDialog";
@@ -19,7 +21,6 @@ import { getSocket } from '@/lib/socket';
 
 export default function ChatPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const currentUser = useSocketStore(selectCurrentUser);
 
   const currentChatRoom = useChatStore(selectCurrentChatRoom);
@@ -41,9 +42,6 @@ export default function ChatPage() {
   const [isLeaving, setIsLeaving] = useState(false);
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  // 檢查是否為等待狀態（從 URL 參數）
-  const isWaiting = searchParams.get('waiting') === 'true';
 
   // 自動滾動到最新訊息
   useEffect(() => {

@@ -11,18 +11,19 @@ const topics = new Map<string, Topic>();
 /**
  * 創建新 topic
  */
-export function createTopic(ownerId: string, topicText: string): Topic {
+export function createTopic(ownerId: string, topicText: string, groupId: string): Topic {
   const topic: Topic = {
     id: ownerId,
     topic: topicText,
     status: 'available',
     guestId: null,
     channelId: null,
+    groupId,
     createdAt: Date.now(),
   };
 
   topics.set(ownerId, topic);
-  console.log(`✅ Topic 創建: ${ownerId} - "${topicText}"`);
+  console.log(`✅ Topic 創建: ${ownerId} - "${topicText}" [${groupId}]`);
 
   return topic;
 }
@@ -36,9 +37,17 @@ export function getTopic(ownerId: string): Topic | undefined {
 
 /**
  * 獲取所有可見的 topics (顯示所有三種狀態)
+ * @deprecated 請改用 getGroupTopics(groupId)
  */
 export function getAllVisibleTopics(): Topic[] {
   return Array.from(topics.values());
+}
+
+/**
+ * 獲取同 group 的 topics (用於 group 隔離廣播)
+ */
+export function getGroupTopics(groupId: string): Topic[] {
+  return Array.from(topics.values()).filter((t) => t.groupId === groupId);
 }
 
 /**

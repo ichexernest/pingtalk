@@ -16,6 +16,7 @@ import {
   SocketData,
 } from './types';
 import * as TopicManager from './utils/topicManager';
+import * as GroupManager from './utils/groupManager';
 
 // 配置
 const PORT = process.env.PORT || 3001;
@@ -27,11 +28,13 @@ app.use(cors());
 
 // 健康檢查端點
 app.get('/health', (_req, res) => {
-  const stats = TopicManager.getStats();
+  const topicStats = TopicManager.getStats();
+  const groupStats = GroupManager.getSystemStats();
   res.json({
     status: 'healthy',
     uptime: process.uptime(),
-    ...stats,
+    ...topicStats,
+    groups: groupStats,
   });
 });
 
@@ -61,21 +64,22 @@ const channels = new Map<string, Channel>();
 // ========== 輔助函數 ==========
 
 /**
- * 廣播 lobby 更新
+ * 廣播 group 更新（只廣播給同 group 的用戶）
  */
-function broadcastLobbyUpdate() {
-  const topics = TopicManager.getAllVisibleTopics().map((t) => ({
+function broadcastGroupUpdate(groupId: string) {
+  const topics = TopicManager.getGroupTopics(groupId).map((t) => ({
     id: t.id,
     topic: t.topic,
     status: t.status,
   }));
 
-  io.emit('lobby-update', { topics });
-  console.log(`📡 Lobby 更新廣播 (${topics.length} topics)`);
+  io.to(`group:${groupId}`).emit('lobby-update', { topics });
+  console.log(`📡 Group 更新廣播 [${groupId}] (${topics.length} topics)`);
 }
 
 /**
  * 銷毀 Channel
+ * host 和 guest 必定在同 group（要看得到 topic 才能加入），廣播一次即可
  */
 function destroyChannel(channelId: string) {
   const channel = channels.get(channelId);
@@ -99,12 +103,17 @@ function destroyChannel(channelId: string) {
     guest.currentChannelId = null;
   }
 
+  // 取得 groupId（用 host 查，host 和 guest 同 group）
+  const groupId = host?.groupId ?? GroupManager.getUserGroup(channel.hostId);
+
   // 刪除 channel
   channels.delete(channelId);
   console.log(`🗑️  Channel 銷毀: ${channelId}`);
 
-  // 更新 lobby
-  broadcastLobbyUpdate();
+  // 廣播 group 更新
+  if (groupId) {
+    broadcastGroupUpdate(groupId);
+  }
 }
 
 // ========== Socket.IO 事件處理 ==========
@@ -116,31 +125,35 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
   socket.on('enter-lobby', ({ topic }) => {
     console.log(`📥 用戶進入 lobby: ${socket.id} - "${topic}"`);
 
-    // 創建用戶
+    // 分配 group
+    const groupId = GroupManager.assignUserToGroup(socket.id);
+
+    // 創建用戶（帶 groupId）
     const user: User = {
       id: socket.id,
       topic,
       currentLocation: 'lobby',
       currentChannelId: null,
+      groupId,
     };
     users.set(socket.id, user);
 
-    // 創建 topic
-    TopicManager.createTopic(socket.id, topic);
+    // 創建 topic（帶 groupId）
+    TopicManager.createTopic(socket.id, topic, groupId);
 
-    // 加入全局 lobby room
-    socket.join('lobby');
+    // 加入對應的 group room
+    socket.join(`group:${groupId}`);
 
-    // 先發送當前狀態給新用戶（包含所有現有 topics）
-    const topics = TopicManager.getAllVisibleTopics().map((t) => ({
+    // 先發送當前 group 的 topics 給新用戶
+    const topics = TopicManager.getGroupTopics(groupId).map((t) => ({
       id: t.id,
       topic: t.topic,
       status: t.status,
     }));
     socket.emit('lobby-update', { topics });
 
-    // 然後廣播更新給所有人
-    broadcastLobbyUpdate();
+    // 廣播更新給同 group 所有人
+    broadcastGroupUpdate(groupId);
   });
 
   // ==================== 2. join-topic ====================
@@ -221,8 +234,8 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
       guestTopic: guestTopic?.topic || '',
     });
 
-    // 廣播 lobby 更新
-    broadcastLobbyUpdate();
+    // 廣播 lobby 更新（同 group）
+    broadcastGroupUpdate(user.groupId);
   });
 
   // ==================== 3. click-my-logo ====================
@@ -296,8 +309,8 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
       channelId,
     });
 
-    // 廣播 lobby 更新 (topic 變 occupied，從列表消失)
-    broadcastLobbyUpdate();
+    // 廣播 lobby 更新（同 group，topic 變 occupied）
+    broadcastGroupUpdate(user.groupId);
   });
 
   // ==================== 4. cancel-waiting ====================
@@ -332,8 +345,8 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
     user.currentLocation = 'lobby';
     user.currentChannelId = null;
 
-    // 廣播 lobby 更新
-    broadcastLobbyUpdate();
+    // 廣播 lobby 更新（同 group）
+    broadcastGroupUpdate(user.groupId);
   });
 
   // ==================== 5. send-message ====================
@@ -402,6 +415,8 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
     const user = users.get(socket.id);
     if (!user) return;
 
+    const { groupId } = user;
+
     // 如果在聊天中，先處理聊天離開
     if (user.currentChannelId) {
       const channel = channels.get(user.currentChannelId);
@@ -428,23 +443,30 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
     // 刪除 topic
     TopicManager.deleteTopic(socket.id);
 
-    // 離開 lobby room
-    socket.leave('lobby');
+    // 離開 group room
+    socket.leave(`group:${groupId}`);
+
+    // 從 Group 移除（清理計數和反查）
+    GroupManager.removeUserFromGroup(socket.id);
 
     // 刪除 user
     users.delete(socket.id);
 
-    // 廣播 lobby 更新
-    broadcastLobbyUpdate();
+    // 廣播 group 更新
+    broadcastGroupUpdate(groupId);
   });
 
   // ==================== 8. disconnect ====================
   socket.on('disconnect', () => {
     console.log(`❌ 用戶斷線: ${socket.id}`);
 
+    // 先用 GroupManager 反查 groupId（比 users Map 更可靠）
+    const groupId = GroupManager.getUserGroup(socket.id);
     const user = users.get(socket.id);
 
     if (!user) {
+      // 清理 GroupManager（防止斷線在 enter-lobby 之前的情況）
+      GroupManager.removeUserFromGroup(socket.id);
       return;
     }
 
@@ -482,13 +504,21 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
     // 刪除 topic
     TopicManager.deleteTopic(socket.id);
 
+    // 從 Group 移除（清理計數和反查）
+    GroupManager.removeUserFromGroup(socket.id);
+
     // 刪除用戶
     users.delete(socket.id);
 
-    // 廣播 lobby 更新
-    broadcastLobbyUpdate();
+    // 廣播 group 更新
+    if (groupId) {
+      broadcastGroupUpdate(groupId);
+    }
   });
 });
+
+// ========== 初始化 ==========
+GroupManager.initGroupManager();
 
 // ========== 啟動服務器 ==========
 

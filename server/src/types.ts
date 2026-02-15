@@ -13,6 +13,7 @@ export interface Topic {
   status: TopicStatus;
   guestId: string | null;        // pending 時的訪客 ID
   channelId: string | null;      // occupied 時的 channel ID
+  groupId: string;               // 所屬 group (用於隔離廣播)
   createdAt: number;
 }
 
@@ -25,6 +26,14 @@ export interface User {
   topic: string;                 // own 的 topic 文字
   currentLocation: UserLocation;
   currentChannelId: string | null;
+  groupId: string;               // 所屬 group (用於隔離廣播)
+}
+
+// ========== Group 相關 ==========
+
+export interface GroupStats {
+  count: number;
+  limit: number;
 }
 
 // ========== Channel 相關 ==========

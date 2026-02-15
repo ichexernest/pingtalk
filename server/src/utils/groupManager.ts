@@ -1,6 +1,11 @@
 /**
  * Group 管理系統
  * 負責自動分配用戶到 Group，並管理 Group 人數
+ *
+ * 設計原則：
+ * - Pack-first 策略：先填滿現有 group，再開新的
+ * - userGroupMap 提供 socketId → groupId 反查（disconnect 時用）
+ * - group 計數獨立管理，不依賴外部資料結構
  */
 
 import { GroupStats } from '../types';
@@ -11,6 +16,9 @@ const MAX_GROUPS = parseInt(process.env.MAX_GROUPS || '100');
 
 // Group 統計存儲（內存）
 const groupStats = new Map<string, GroupStats>();
+
+// 反查 Map：socketId → groupId（用於 disconnect 事件快速查找）
+const userGroupMap = new Map<string, string>();
 
 /**
  * 初始化 Group 管理器
@@ -32,72 +40,97 @@ export function initGroupManager(): void {
 }
 
 /**
- * 分配用戶到一個可用的 Group
+ * 分配用戶到一個可用的 Group，並記錄反查關係
  * 策略：找到第一個未滿的 Group，如果都滿了則創建新的
  *
+ * @param {string} socketId - 用戶的 socket ID
  * @returns {string} Group ID (例如: 'lobby-1', 'lobby-2')
  */
-export function assignUserToGroup(): string {
-  // 策略 1: 遍歷現有 Group，找到第一個未滿的
+export function assignUserToGroup(socketId: string): string {
+  let assignedGroupId: string;
+
+  // 策略 1: 遍歷現有 Group，找到第一個未滿的（pack-first）
+  let found = false;
   for (const [groupId, stats] of groupStats) {
     if (stats.count < stats.limit) {
       stats.count++;
+      assignedGroupId = groupId;
+      found = true;
       console.log(`👤 用戶分配到 ${groupId} (${stats.count}/${stats.limit})`);
-      return groupId;
+      break;
     }
   }
 
-  // 策略 2: 所有 Group 都滿了，創建新的
-  if (groupStats.size < MAX_GROUPS) {
-    const newGroupNumber = groupStats.size + 1;
-    const newGroupId = `lobby-${newGroupNumber}`;
+  if (!found) {
+    // 策略 2: 所有 Group 都滿了，創建新的
+    if (groupStats.size < MAX_GROUPS) {
+      const newGroupNumber = groupStats.size + 1;
+      const newGroupId = `lobby-${newGroupNumber}`;
 
-    groupStats.set(newGroupId, {
-      count: 1,
-      limit: MAX_GROUP_SIZE,
-    });
+      groupStats.set(newGroupId, {
+        count: 1,
+        limit: MAX_GROUP_SIZE,
+      });
 
-    console.log(`🆕 創建新 Group: ${newGroupId} (1/${MAX_GROUP_SIZE})`);
-    return newGroupId;
-  }
+      assignedGroupId = newGroupId;
+      console.log(`🆕 創建新 Group: ${newGroupId} (1/${MAX_GROUP_SIZE})`);
+    } else {
+      // 策略 3: 達到最大 Group 數量限制，分配到人數最少的 Group
+      let minGroupId = 'lobby-1';
+      let minCount = Infinity;
 
-  // 策略 3: 達到最大 Group 數量限制，分配到人數最少的 Group
-  let minGroupId = '';
-  let minCount = Infinity;
+      for (const [groupId, stats] of groupStats) {
+        if (stats.count < minCount) {
+          minCount = stats.count;
+          minGroupId = groupId;
+        }
+      }
 
-  for (const [groupId, stats] of groupStats) {
-    if (stats.count < minCount) {
-      minCount = stats.count;
-      minGroupId = groupId;
+      const stats = groupStats.get(minGroupId)!;
+      stats.count++;
+      assignedGroupId = minGroupId;
+      console.log(`⚠️ Group 已滿，分配到人數最少的: ${minGroupId} (${stats.count}/${stats.limit})`);
     }
   }
 
-  if (minGroupId) {
-    const stats = groupStats.get(minGroupId)!;
-    stats.count++;
-    console.log(`⚠️ Group 已滿，分配到人數最少的: ${minGroupId} (${stats.count}/${stats.limit})`);
-    return minGroupId;
-  }
-
-  // 兜底：返回第一個 Group（理論上不會執行到這裡）
-  console.error('❌ Group 分配失敗，使用默認 Group');
-  return 'lobby-1';
+  // 記錄反查關係
+  userGroupMap.set(socketId, assignedGroupId!);
+  return assignedGroupId!;
 }
 
 /**
- * 從 Group 移除用戶
+ * 查詢用戶所在的 Group
+ * 主要用於 disconnect 事件（此時 users Map 可能已清除）
  *
- * @param {string} groupId - Group ID
+ * @param {string} socketId - 用戶的 socket ID
+ * @returns {string | undefined} Group ID，若用戶不存在則返回 undefined
  */
-export function removeUserFromGroup(groupId: string): void {
-  const stats = groupStats.get(groupId);
+export function getUserGroup(socketId: string): string | undefined {
+  return userGroupMap.get(socketId);
+}
 
+/**
+ * 從 Group 移除用戶（透過 socketId 自動查找 groupId）
+ *
+ * @param {string} socketId - 用戶的 socket ID
+ */
+export function removeUserFromGroup(socketId: string): void {
+  const groupId = userGroupMap.get(socketId);
+
+  if (!groupId) {
+    return;
+  }
+
+  // 清除反查關係
+  userGroupMap.delete(socketId);
+
+  const stats = groupStats.get(groupId);
   if (stats) {
     stats.count = Math.max(0, stats.count - 1);
     console.log(`👋 用戶離開 ${groupId} (${stats.count}/${stats.limit})`);
 
-    // 可選：如果 Group 變空且不是前 3 個基礎 Group，可以考慮清理
-    if (stats.count === 0 && groupStats.size > 5) {
+    // 清理空的非基礎 Group（超過 3 個且已空）
+    if (stats.count === 0 && groupStats.size > 3) {
       const groupNumber = parseInt(groupId.replace('lobby-', ''));
       if (groupNumber > 3) {
         groupStats.delete(groupId);
@@ -150,7 +183,6 @@ export function getSystemStats() {
     maxGroups: MAX_GROUPS,
     maxGroupSize: MAX_GROUP_SIZE,
     groups: groups.sort((a, b) => {
-      // 按 Group ID 排序
       const numA = parseInt(a.id.replace('lobby-', ''));
       const numB = parseInt(b.id.replace('lobby-', ''));
       return numA - numB;
